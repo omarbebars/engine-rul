@@ -11,6 +11,7 @@ from engine_rul.data import SENSORS, SETTINGS, add_rul
 from engine_rul.evaluate import nasa_score
 from engine_rul.features import last_cycle, window_features
 from engine_rul.models import folds
+from engine_rul.models import test_like_rows as cut_rows
 
 
 def engine(unit: int, n: int, offset: float = 0.0, conditions: int = 1) -> pd.DataFrame:
@@ -27,8 +28,9 @@ def engine(unit: int, n: int, offset: float = 0.0, conditions: int = 1) -> pd.Da
 
 
 def test_add_rul_caps_and_counts_down():
-    rul = add_rul(engine(1, 130))["rul"]
-    assert rul.iloc[0] == 125 and rul.iloc[-6] == 5 and rul.iloc[-1] == 0
+    df = add_rul(engine(1, 130))
+    assert df["rul"].iloc[0] == 125 and df["rul"].iloc[-6] == 5 and df["rul"].iloc[-1] == 0
+    assert df["rul_raw"].iloc[0] == 129  # uncapped truth, used for test-like scoring
 
 
 def test_normaliser_fits_only_on_fit_frame_and_drops_constant_sensor():
@@ -79,3 +81,9 @@ def test_nasa_score_penalises_late_more_than_early():
     assert late == pytest.approx(math.e - 1)
     assert early == pytest.approx(math.exp(10 / 13) - 1)
     assert late > early
+
+
+def test_cut_rows_mimic_test_set():
+    feats = pd.concat([engine(1, 100), engine(2, 15)])  # engine 2 too short to cut
+    cut = cut_rows(feats)
+    assert cut["cycle"].min() >= 20 and set(cut["unit"]) == {1} and len(cut) == 10

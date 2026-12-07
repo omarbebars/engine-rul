@@ -18,6 +18,8 @@ from engine_rul.evaluate import mae, nasa_score, rmse
 from engine_rul.features import prepare
 
 N_FOLDS = 5
+CUTS_PER_ENGINE = 10
+MIN_CUT = 20  # shortest official test engines have 19 to 31 cycles
 
 # ponytail: fixed, sensible hyperparameters; tune by CV only if a model is close to the best.
 MODELS: dict[str, Callable[[], object]] = {
@@ -25,7 +27,9 @@ MODELS: dict[str, Callable[[], object]] = {
     "linear": lambda: make_pipeline(StandardScaler(), LinearRegression()),
     "ridge": lambda: make_pipeline(StandardScaler(), Ridge(alpha=1.0)),
     "random_forest": lambda: RandomForestRegressor(
-        n_estimators=200, min_samples_leaf=5, max_features=0.33, n_jobs=-1, random_state=SEED),
+        # max_samples and n_jobs=2 keep memory and time low enough for an 8 GB laptop
+        n_estimators=200, min_samples_leaf=5, max_features=0.33, max_samples=0.5, n_jobs=2,
+        random_state=SEED),
     "xgboost": lambda: XGBRegressor(
         n_estimators=500, learning_rate=0.05, max_depth=5, subsample=0.8, colsample_bytree=0.8,
         n_jobs=-1, random_state=SEED),
@@ -33,7 +37,7 @@ MODELS: dict[str, Callable[[], object]] = {
 
 
 def feature_columns(model_name: str, feats: pd.DataFrame) -> list[str]:
-    cols = [c for c in feats.columns if c not in ("unit", "rul")]
+    cols = [c for c in feats.columns if c not in ("unit", "rul", "rul_raw")]
     if model_name == "linear":  # baseline: current sensor values only, no history
         return [c for c in cols if c.startswith("x") and "_" not in c]
     return cols
@@ -44,9 +48,21 @@ def folds(train: pd.DataFrame, n_folds: int = N_FOLDS):
     return GroupKFold(n_folds).split(train, groups=train["unit"])
 
 
+def test_like_rows(feats: pd.DataFrame, per_engine: int = CUTS_PER_ENGINE) -> pd.DataFrame:
+    """Mimic the official test set: engines cut off at random points (from MIN_CUT cycles on)."""
+    eligible = feats[feats["cycle"] >= MIN_CUT].sample(frac=1, random_state=SEED)
+    return eligible.groupby("unit").head(per_engine)
+
+
 def cross_validate(subset: str, model_name: str, train: pd.DataFrame) -> dict[str, float]:
-    """train must already have `rul`. Normaliser and features are re-fit inside every fold."""
-    scores: dict[str, list[float]] = {"rmse": [], "mae": [], "nasa": []}
+    """train must already have `rul` (add_rul). Normaliser and features are re-fit per fold.
+
+    rmse/mae/nasa: every cycle of the validation engines vs the capped target (flattering: the
+    many early cycles at the cap are easy). cut_*: random cut points vs the true, uncapped
+    remaining life, like the official test set. Use cut_rmse to compare with published results.
+    """
+    scores: dict[str, list[float]] = {"rmse": [], "mae": [], "nasa": [], "cut_rmse": [],
+                                      "cut_nasa": []}
     for fit_idx, val_idx in folds(train):
         fit_df, val_df = train.iloc[fit_idx], train.iloc[val_idx]
         X_fit = prepare(fit_df, fit_df, N_CONDITIONS[subset])
@@ -58,5 +74,10 @@ def cross_validate(subset: str, model_name: str, train: pd.DataFrame) -> dict[st
         scores["mae"].append(mae(X_val["rul"], pred))
         # NASA score is a sum, so normalise per engine to compare folds of different sizes
         scores["nasa"].append(nasa_score(X_val["rul"], pred) / X_val["unit"].nunique())
+        cut = test_like_rows(X_val)
+        cut_pred = np.clip(model.predict(cut[cols]), 0, None)
+        scores["cut_rmse"].append(rmse(cut["rul_raw"], cut_pred))
+        # per cut point, so it reads like the test-set score divided by its number of engines
+        scores["cut_nasa"].append(nasa_score(cut["rul_raw"], cut_pred) / len(cut))
     return {f"cv_{k}_{stat}": float(f(v)) for k, v in scores.items()
             for stat, f in (("mean", np.mean), ("std", np.std))}

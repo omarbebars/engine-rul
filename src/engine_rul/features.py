@@ -22,7 +22,7 @@ def window_features(df: pd.DataFrame, sensors: list[str], window: int = WINDOW) 
     m = (pd.DataFrame(raw).groupby(df["unit"]).rolling(window, min_periods=1).mean()
          .reset_index(level=0, drop=True).sort_index())
     var_c = m["c2"] - m["c"] ** 2
-    out = df[[col for col in ("unit", "cycle", "rul") if col in df]].copy()
+    out = df[[col for col in ("unit", "cycle", "rul", "rul_raw") if col in df]].copy()
     for s in sensors:
         out[s] = df[s]
         out[f"{s}_mean"] = m[s]

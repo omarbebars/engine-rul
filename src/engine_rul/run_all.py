@@ -37,7 +37,8 @@ def main() -> None:
             rows.append({"subset": subset, "model": name, **scores,
                          "seconds": round(time.time() - t0, 1)})
             print(f"{subset} {name:14s} RMSE {scores['cv_rmse_mean']:6.2f} "
-                  f"± {scores['cv_rmse_std']:.2f}  ({rows[-1]['seconds']}s)", flush=True)
+                  f"± {scores['cv_rmse_std']:.2f} | test-like RMSE "
+                  f"{scores['cv_cut_rmse_mean']:6.2f}  ({rows[-1]['seconds']}s)", flush=True)
     out = ROOT / "results" / "cv_week1.csv"
     out.parent.mkdir(exist_ok=True)
     pd.DataFrame(rows).round(3).to_csv(out, index=False)

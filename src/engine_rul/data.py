@@ -25,5 +25,6 @@ def load(subset: str) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray]:
 
 
 def add_rul(df: pd.DataFrame, cap: int = RUL_CAP) -> pd.DataFrame:
-    last = df.groupby("unit")["cycle"].transform("max")
-    return df.assign(rul=(last - df["cycle"]).clip(upper=cap))
+    """rul: capped training target. rul_raw: true cycles left, for test-like scoring."""
+    raw = df.groupby("unit")["cycle"].transform("max") - df["cycle"]
+    return df.assign(rul=raw.clip(upper=cap), rul_raw=raw)
