@@ -1,0 +1,81 @@
+"""Offline tests on small synthetic engines: labels, no leakage, features, metrics."""
+
+import math
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from engine_rul.conditions import Normaliser
+from engine_rul.data import SENSORS, SETTINGS, add_rul
+from engine_rul.evaluate import nasa_score
+from engine_rul.features import last_cycle, window_features
+from engine_rul.models import folds
+
+
+def engine(unit: int, n: int, offset: float = 0.0, conditions: int = 1) -> pd.DataFrame:
+    rng = np.random.default_rng(unit)
+    cyc = np.arange(1, n + 1)
+    df = pd.DataFrame({"unit": unit, "cycle": cyc})
+    cond = cyc % conditions
+    for i, s in enumerate(SETTINGS):
+        df[s] = cond * 10.0 * (i + 1)
+    for i, s in enumerate(SENSORS):
+        df[s] = offset + cond * 100 + 0.01 * i * cyc + rng.normal(0, 1, n)
+    df["x5"] = 7.0  # constant sensor, should be dropped
+    return df
+
+
+def test_add_rul_caps_and_counts_down():
+    rul = add_rul(engine(1, 130))["rul"]
+    assert rul.iloc[0] == 125 and rul.iloc[-6] == 5 and rul.iloc[-1] == 0
+
+
+def test_normaliser_fits_only_on_fit_frame_and_drops_constant_sensor():
+    fit = pd.concat([engine(1, 50), engine(2, 50)])
+    other = engine(3, 50, offset=1000.0)
+    norm = Normaliser(1).fit(fit)
+    assert "x5" not in norm.sensors
+    assert norm.mean.loc[0, "x1"] == pytest.approx(fit["x1"].mean())
+    # Applying to a shifted engine shows the shift instead of hiding it.
+    assert norm.transform(other)["x1"].mean() > 100
+
+
+def test_conditions_are_removed_and_transform_ignores_row_order():
+    fit = pd.concat([engine(u, 60, conditions=3) for u in (1, 2, 3)], ignore_index=True)
+    norm = Normaliser(3).fit(fit)
+    t = norm.transform(fit)
+    assert t.groupby("condition")["x1"].mean().abs().max() < 1e-9
+    shuffled = norm.transform(fit.sample(frac=1, random_state=0)).sort_index()
+    pd.testing.assert_frame_equal(shuffled, t.sort_index())
+
+
+def test_window_features_slope_short_engine_and_no_lookahead():
+    df = engine(1, 3)[["unit", "cycle"]].assign(x1=[1.0, 3.0, 5.0])
+    f = window_features(df, ["x1"])
+    assert not f.isna().any().any()  # 3-cycle engine: still features, no NaN
+    assert f["x1_slope"].tolist() == pytest.approx([0.0, 2.0, 2.0])
+
+    full = engine(1, 80)
+    sensors = [s for s in SENSORS if s != "x5"]
+    later = window_features(full, sensors)
+    cut = window_features(full[full.cycle <= 40], sensors)
+    pd.testing.assert_frame_equal(later.iloc[:40], cut)
+
+
+def test_last_cycle_one_row_per_engine():
+    df = pd.concat([engine(2, 5), engine(1, 9)])
+    assert last_cycle(df)[["unit", "cycle"]].values.tolist() == [[1, 9], [2, 5]]
+
+
+def test_folds_never_share_engines():
+    train = pd.concat([engine(u, 20) for u in range(1, 21)])
+    for fit_idx, val_idx in folds(train):
+        assert not set(train.iloc[fit_idx]["unit"]) & set(train.iloc[val_idx]["unit"])
+
+
+def test_nasa_score_penalises_late_more_than_early():
+    late, early = nasa_score([0], [10]), nasa_score([10], [0])
+    assert late == pytest.approx(math.e - 1)
+    assert early == pytest.approx(math.exp(10 / 13) - 1)
+    assert late > early
