@@ -10,3 +10,8 @@ __pycache__/
 .env
 .vscode/
 *.egg-info/
+
+# private notes, kept local only
+docs/handoff.md
+docs/superpowers/
+Screenshot*.png
