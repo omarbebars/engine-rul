@@ -84,6 +84,7 @@ def test_nasa_score_penalises_late_more_than_early():
 
 
 def test_cut_rows_mimic_test_set():
-    feats = pd.concat([engine(1, 100), engine(2, 15)])  # engine 2 too short to cut
-    cut = cut_rows(feats)
+    feats = add_rul(pd.concat([engine(1, 100), engine(2, 15)]))  # engine 2 too short to cut
+    cut = cut_rows(feats, max_rul=50)
     assert cut["cycle"].min() >= 20 and set(cut["unit"]) == {1} and len(cut) == 10
+    assert cut["rul_raw"].max() <= 50  # no cut with more life left than the test set has

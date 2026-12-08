@@ -20,6 +20,9 @@ from engine_rul.features import prepare
 N_FOLDS = 5
 CUTS_PER_ENGINE = 10
 MIN_CUT = 20  # shortest official test engines have 19 to 31 cycles
+# Largest true remaining life in each official test set (RUL_FDxxx.txt). Cuts with more life
+# left than this never occur in the test set, and no capped model can predict them.
+MAX_TEST_RUL = {"FD001": 145, "FD002": 194, "FD003": 145, "FD004": 195}
 
 # ponytail: fixed, sensible hyperparameters; tune by CV only if a model is close to the best.
 MODELS: dict[str, Callable[[], object]] = {
@@ -48,9 +51,12 @@ def folds(train: pd.DataFrame, n_folds: int = N_FOLDS):
     return GroupKFold(n_folds).split(train, groups=train["unit"])
 
 
-def test_like_rows(feats: pd.DataFrame, per_engine: int = CUTS_PER_ENGINE) -> pd.DataFrame:
-    """Mimic the official test set: engines cut off at random points (from MIN_CUT cycles on)."""
-    eligible = feats[feats["cycle"] >= MIN_CUT].sample(frac=1, random_state=SEED)
+def test_like_rows(feats: pd.DataFrame, max_rul: int,
+                   per_engine: int = CUTS_PER_ENGINE) -> pd.DataFrame:
+    """Mimic the official test set: engines cut off at random points, from MIN_CUT cycles on,
+    with at most max_rul true cycles left (the range the test set covers)."""
+    keep = (feats["cycle"] >= MIN_CUT) & (feats["rul_raw"] <= max_rul)
+    eligible = feats[keep].sample(frac=1, random_state=SEED)
     return eligible.groupby("unit").head(per_engine)
 
 
@@ -74,7 +80,7 @@ def cross_validate(subset: str, model_name: str, train: pd.DataFrame) -> dict[st
         scores["mae"].append(mae(X_val["rul"], pred))
         # NASA score is a sum, so normalise per engine to compare folds of different sizes
         scores["nasa"].append(nasa_score(X_val["rul"], pred) / X_val["unit"].nunique())
-        cut = test_like_rows(X_val)
+        cut = test_like_rows(X_val, MAX_TEST_RUL[subset])
         cut_pred = np.clip(model.predict(cut[cols]), 0, None)
         scores["cut_rmse"].append(rmse(cut["rul_raw"], cut_pred))
         # per cut point, so it reads like the test-set score divided by its number of engines
