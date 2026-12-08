@@ -92,10 +92,12 @@ def test_cut_rows_mimic_test_set():
 
 
 def test_conformal_margin_covers_about_90_percent():
+    # The guarantee is on average over calibration sets: between 90% and 90% + 1/(n+1).
     rng = np.random.default_rng(0)
-    m = margin(np.abs(rng.normal(0, 10, 500)))
-    new = rng.normal(0, 10, 20000)
-    assert 0.88 <= coverage(new, -m * np.ones_like(new), m * np.ones_like(new)) <= 0.93
+    new = rng.normal(0, 10, 5000)
+    covs = [coverage(new, -m, m) for m in (margin(np.abs(rng.normal(0, 10, 99)))
+                                           for _ in range(300))]
+    assert 0.89 <= np.mean(covs) <= 0.92
 
 
 def test_conformal_margin_small_calibration_set():
