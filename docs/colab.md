@@ -24,7 +24,8 @@ this one repo:
 3. **Runtime > Change runtime type > T4 GPU**, then Save. (The LSTM needs the GPU.)
 4. **Runtime > Run all.**
 5. Step 1 asks for the token: paste it, press Enter.
-6. Step 7 asks for Google Drive access: allow it.
+6. Step 7 downloads a zip to your Downloads folder (allow the download if the browser asks).
+   No Google Drive needed.
 7. Wait about 45 to 60 minutes. Leave the tab open.
 
 ## How to know it worked
@@ -39,7 +40,7 @@ Every step prints a line starting with **OK** when its check passes, or stops wi
 | 4 Data | File fingerprint and row counts match NASA's dataset | The data is the real, untouched dataset |
 | 5 Cross-validate | 24 results; for every subset XGBoost beats linear, which beats the average | Model comparison finished and makes sense |
 | 6 Final | 24 test scores; XGBoost beats the average on every subset | Final models are trained, saved and scored once on the official test set |
-| 7 Save | Results and models copied to *My Drive/engine-rul-results/<date>* | Results survive after Colab closes |
+| 7 Download | A zip with results, models and MLflow log is downloaded | Results survive after Colab closes |
 
 If any step fails, copy the red error text and send it to Claude.
 
