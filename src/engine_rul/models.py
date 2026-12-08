@@ -16,6 +16,7 @@ from engine_rul import SEED
 from engine_rul.conditions import N_CONDITIONS
 from engine_rul.evaluate import mae, nasa_score, rmse
 from engine_rul.features import prepare
+from engine_rul.lstm import LSTMRegressor
 
 N_FOLDS = 5
 CUTS_PER_ENGINE = 10
@@ -36,13 +37,17 @@ MODELS: dict[str, Callable[[], object]] = {
     "xgboost": lambda: XGBRegressor(
         n_estimators=500, learning_rate=0.05, max_depth=5, subsample=0.8, colsample_bytree=0.8,
         n_jobs=-1, random_state=SEED),
+    "lstm": LSTMRegressor,  # needs torch (Colab); reads `unit` to build per-engine sequences
 }
 
 
 def feature_columns(model_name: str, feats: pd.DataFrame) -> list[str]:
     cols = [c for c in feats.columns if c not in ("unit", "rul", "rul_raw")]
+    current = [c for c in cols if c.startswith("x") and "_" not in c]
     if model_name == "linear":  # baseline: current sensor values only, no history
-        return [c for c in cols if c.startswith("x") and "_" not in c]
+        return current
+    if model_name == "lstm":  # builds its own history from the raw sequence of each engine
+        return ["unit", *current]
     return cols
 
 
@@ -81,7 +86,7 @@ def cross_validate(subset: str, model_name: str, train: pd.DataFrame) -> dict[st
         # NASA score is a sum, so normalise per engine to compare folds of different sizes
         scores["nasa"].append(nasa_score(X_val["rul"], pred) / X_val["unit"].nunique())
         cut = test_like_rows(X_val, MAX_TEST_RUL[subset])
-        cut_pred = np.clip(model.predict(cut[cols]), 0, None)
+        cut_pred = pred[X_val.index.get_indexer(cut.index)]  # rows keep their engine history
         scores["cut_rmse"].append(rmse(cut["rul_raw"], cut_pred))
         # per cut point, so it reads like the test-set score divided by its number of engines
         scores["cut_nasa"].append(nasa_score(cut["rul_raw"], cut_pred) / len(cut))
