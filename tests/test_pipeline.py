@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from engine_rul.conditions import Normaliser
+from engine_rul.conformal import coverage, margin
 from engine_rul.data import SENSORS, SETTINGS, add_rul
 from engine_rul.evaluate import nasa_score
 from engine_rul.features import last_cycle, window_features
@@ -88,3 +89,15 @@ def test_cut_rows_mimic_test_set():
     cut = cut_rows(feats, max_rul=50)
     assert cut["cycle"].min() >= 20 and set(cut["unit"]) == {1} and len(cut) == 10
     assert cut["rul_raw"].max() <= 50  # no cut with more life left than the test set has
+
+
+def test_conformal_margin_covers_about_90_percent():
+    rng = np.random.default_rng(0)
+    m = margin(np.abs(rng.normal(0, 10, 500)))
+    new = rng.normal(0, 10, 20000)
+    assert 0.88 <= coverage(new, -m * np.ones_like(new), m * np.ones_like(new)) <= 0.93
+
+
+def test_conformal_margin_small_calibration_set():
+    assert margin([1, 2, 3, 4, 5, 6, 7, 8, 9]) == 9  # rank ceil(10 * 0.9) = 9
+    assert margin([1, 2, 3]) == np.inf  # too few points for a 90% guarantee
