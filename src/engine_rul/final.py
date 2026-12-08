@@ -58,6 +58,39 @@ def evaluate_subset(subset: str, train: pd.DataFrame, test: pd.DataFrame, true_r
     return rows
 
 
+_MODEL_KEY = b"L" + (5).to_bytes(8, "big") + b"Model"  # UBJSON key inside a pickled Booster
+
+
+def load_bundle(path) -> dict:
+    """joblib.load that also opens XGBoost models saved on another platform.
+
+    XGBoost pickles its random-generator state as platform-specific text, so a model saved on
+    Colab (Linux) fails on Windows with "input stream corrupted". On that error, load only the
+    model part (trees and parameters, a portable format). The generator state matters for
+    training more trees, not for predicting.
+    """
+    import xgboost.core as xc
+
+    original = xc.Booster.__setstate__
+
+    def portable(self, state):
+        try:
+            original(self, state)
+        except xc.XGBoostError:
+            raw = bytes(state["handle"])
+            at = raw.find(_MODEL_KEY)
+            if at < 0:
+                raise
+            xc.Booster.__init__(self)
+            self.load_model(bytearray(raw[at + len(_MODEL_KEY):-1]))
+
+    xc.Booster.__setstate__ = portable
+    try:
+        return joblib.load(path)
+    finally:
+        xc.Booster.__setstate__ = original
+
+
 def predict_rows(bundle: dict, df: pd.DataFrame) -> pd.DataFrame:
     """Predicted RUL for every row of raw engine data (columns unit, cycle, pred), using a saved
     bundle. Each engine's prediction uses only its own earlier cycles."""

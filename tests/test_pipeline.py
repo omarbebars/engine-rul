@@ -11,7 +11,7 @@ from engine_rul.conformal import coverage, margin
 from engine_rul.data import SENSORS, SETTINGS, add_rul
 from engine_rul.evaluate import nasa_score
 from engine_rul.features import last_cycle, window_features
-from engine_rul.final import evaluate_subset, predict_rows
+from engine_rul.final import evaluate_subset, load_bundle, predict_rows
 from engine_rul.models import folds
 from engine_rul.models import test_like_rows as cut_rows
 from engine_rul.report import by_true_rul
@@ -138,3 +138,19 @@ def test_by_true_rul_buckets():
     t = by_true_rul(df).set_index("bucket")
     assert t.loc["0-50", "mean_error"] == 10 and t.loc["150+", "coverage"] == 0
     assert t["engines"].sum() == 3
+
+
+def test_load_bundle_reads_xgboost_saved_on_another_platform(tmp_path):
+    # XGBoost pickles its random-generator state as platform-specific text: a model saved on
+    # Colab (Linux) failed on Windows with "input stream corrupted". Simulate by breaking it.
+    import pickle
+
+    from xgboost import XGBRegressor
+
+    X, y = np.random.default_rng(0).random((60, 3)), np.arange(60.0)
+    model = XGBRegressor(n_estimators=5, random_state=42).fit(X, y)
+    raw = pickle.dumps({"model": model})
+    at = raw.find(b"rng_state") + 19  # first character of the saved generator state
+    (tmp_path / "m.joblib").write_bytes(raw[:at] + b"z" + raw[at + 1:])
+    loaded = load_bundle(tmp_path / "m.joblib")["model"]
+    assert np.allclose(loaded.predict(X), model.predict(X))
