@@ -11,9 +11,10 @@ from engine_rul.conformal import coverage, margin
 from engine_rul.data import SENSORS, SETTINGS, add_rul
 from engine_rul.evaluate import nasa_score
 from engine_rul.features import last_cycle, window_features
-from engine_rul.final import evaluate_subset
+from engine_rul.final import evaluate_subset, predict_rows
 from engine_rul.models import folds
 from engine_rul.models import test_like_rows as cut_rows
+from engine_rul.report import by_true_rul
 
 
 def engine(unit: int, n: int, offset: float = 0.0, conditions: int = 1) -> pd.DataFrame:
@@ -106,13 +107,34 @@ def test_conformal_margin_small_calibration_set():
     assert margin([1, 2, 3]) == np.inf  # too few points for a 90% guarantee
 
 
-def test_final_scores_last_cycle_with_intervals():
+def toy_final(models=("mean", "ridge")):
     train = add_rul(pd.concat([engine(u, 60 + 4 * u) for u in range(1, 11)]))
     full = [engine(u, 80) for u in range(1, 5)]
     test = pd.concat([e[e["cycle"] <= 30 + 10 * i] for i, e in enumerate(full)])
     true_rul = np.array([80 - (30 + 10 * i) for i in range(4)])
-    rows = evaluate_subset("FD001", train, test, true_rul, ["mean", "ridge"])
+    return test, evaluate_subset("FD001", train, test, true_rul, list(models))
+
+
+def test_final_scores_last_cycle_with_intervals():
+    _, rows = toy_final()
     assert [r["model"] for r in rows] == ["mean", "ridge"]
     for r in rows:
         assert 0 <= r["coverage"] <= 1 and r["width"] == pytest.approx(2 * r["cal_margin"])
         assert r["test_rmse"] >= 0 and np.isfinite(r["cal_margin"]) and "bundle" in r
+
+
+def test_predict_rows_one_engine_does_not_depend_on_others():
+    test, rows = toy_final(["ridge"])
+    bundle = rows[0]["bundle"]
+    both = predict_rows(bundle, test)
+    alone = predict_rows(bundle, test[test["unit"] == 1])
+    assert len(both) == len(test) and (both["pred"] >= 0).all()
+    assert np.allclose(both[both["unit"] == 1]["pred"], alone["pred"])
+
+
+def test_by_true_rul_buckets():
+    df = pd.DataFrame({"true": [10, 60, 160], "pred": [20, 60, 125],
+                       "lower": [0, 50, 100], "upper": [40, 70, 150]})
+    t = by_true_rul(df).set_index("bucket")
+    assert t.loc["0-50", "mean_error"] == 10 and t.loc["150+", "coverage"] == 0
+    assert t["engines"].sum() == 3

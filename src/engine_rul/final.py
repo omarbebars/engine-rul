@@ -58,6 +58,15 @@ def evaluate_subset(subset: str, train: pd.DataFrame, test: pd.DataFrame, true_r
     return rows
 
 
+def predict_rows(bundle: dict, df: pd.DataFrame) -> pd.DataFrame:
+    """Predicted RUL for every row of raw engine data (columns unit, cycle, pred), using a saved
+    bundle. Each engine's prediction uses only its own earlier cycles."""
+    norm = bundle["normaliser"]
+    X = window_features(norm.transform(df), norm.sensors)
+    pred = np.clip(bundle["model"].predict(X[bundle["cols"]]), 0, None)
+    return X[["unit", "cycle"]].assign(pred=pred)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--subsets", nargs="+", default=list(SUBSETS))
