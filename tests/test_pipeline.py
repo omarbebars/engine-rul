@@ -11,6 +11,7 @@ from engine_rul.conformal import coverage, margin
 from engine_rul.data import SENSORS, SETTINGS, add_rul
 from engine_rul.evaluate import nasa_score
 from engine_rul.features import last_cycle, window_features
+from engine_rul.final import evaluate_subset
 from engine_rul.models import folds
 from engine_rul.models import test_like_rows as cut_rows
 
@@ -103,3 +104,15 @@ def test_conformal_margin_covers_about_90_percent():
 def test_conformal_margin_small_calibration_set():
     assert margin([1, 2, 3, 4, 5, 6, 7, 8, 9]) == 9  # rank ceil(10 * 0.9) = 9
     assert margin([1, 2, 3]) == np.inf  # too few points for a 90% guarantee
+
+
+def test_final_scores_last_cycle_with_intervals():
+    train = add_rul(pd.concat([engine(u, 60 + 4 * u) for u in range(1, 11)]))
+    full = [engine(u, 80) for u in range(1, 5)]
+    test = pd.concat([e[e["cycle"] <= 30 + 10 * i] for i, e in enumerate(full)])
+    true_rul = np.array([80 - (30 + 10 * i) for i in range(4)])
+    rows = evaluate_subset("FD001", train, test, true_rul, ["mean", "ridge"])
+    assert [r["model"] for r in rows] == ["mean", "ridge"]
+    for r in rows:
+        assert 0 <= r["coverage"] <= 1 and r["width"] == pytest.approx(2 * r["cal_margin"])
+        assert r["test_rmse"] >= 0 and np.isfinite(r["cal_margin"]) and "bundle" in r
