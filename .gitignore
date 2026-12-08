@@ -1,4 +1,5 @@
-data/raw/
+data/raw/*
+!data/raw/CMAPSSData.zip
 mlruns/
 mlflow.db
 __pycache__/
