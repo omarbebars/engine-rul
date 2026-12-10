@@ -7,6 +7,33 @@ score, one look at the official test set, and prediction intervals whose coverag
 
 Simulated data. Not for real maintenance decisions.
 
+## In plain words
+
+**The problem.** Jet engines wear out slowly. Airlines want to know when an engine needs
+maintenance: too early wastes money, too late is dangerous. Each engine has sensors
+(temperatures, pressures, speeds) that are recorded on every flight.
+
+**What this project does.** It reads an engine's sensor history and estimates how many more
+flights it can make before it fails. Think of a car that tells you "about 40 trips left before
+the brakes need changing", based on how the brakes have behaved so far.
+
+**How good is it.** On 100 test engines it has never seen, the estimate is off by about 10
+flights on average. When an engine is close to failure (under 50 flights left), it is off by
+only 4 to 8 flights, which is when it matters most. Every estimate also comes with a range,
+for example "between 20 and 60 flights", and the true answer falls inside that range about
+9 times out of 10 (8 out of 10 on the hardest subset, FD003).
+
+**Where it is weak.** For brand new engines it can only say "more than about 125 flights",
+because early on the sensors show no wear yet. This is explained, measured and shown in
+plots below.
+
+**What makes it trustworthy.** The model was never tuned by looking at the final test
+engines. A separate check, built to mimic the test, predicted the final score within about
+one flight before the test was run.
+
+Words used below: a *cycle* is one flight. *RUL* (remaining useful life) is the number of
+flights left. *RMSE* and *MAE* are average errors in flights; lower is better.
+
 ## Results
 
 XGBoost, chosen by cross-validation, scored once on NASA's official test set (last observed
@@ -140,3 +167,7 @@ colab.ipynb       training on Colab, every step checks its own output
 A. Saxena and K. Goebel (2008). Turbofan Engine Degradation Simulation Data Set. NASA Prognostics
 Data Repository, NASA Ames Research Center. Public domain; the original zip is included in
 `data/raw/` with its SHA-256 checked before use.
+
+## License
+
+MIT, see `LICENSE`. The NASA data is public domain.
